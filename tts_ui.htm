@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio Streaming</title>
+</head>
+<body>
+    <h3>Upload an Audio File for Streaming</h3>
+    <input type="file" id="audioFileInput" accept="audio/wav, audio/mp3">
+    <button onclick="startStreaming()">Start Streaming</button>
+
+    <script>
+        let websocket;
+        let file;
+        let fileReader;
+        let offset = 0;  // Keeps track of where we are in the file
+        const chunkSize = 1024 * 16;  // Adjust chunk size as needed
+
+        function startStreaming() {
+            const fileInput = document.getElementById('audioFileInput');
+            file = fileInput.files[0];
+
+            if (!file) {
+                alert("Please select an audio file first.");
+                return;
+            }
+
+            // Initialize WebSocket connection
+            websocket = new WebSocket("ws://localhost:8000/AudioStreaming");
+
+            websocket.binaryType = "arraybuffer";
+
+            websocket.onopen = function () {
+                console.log("WebSocket connection opened. Starting file upload...");
+                offset = 0;  // Reset the file read offset
+                readAndSendChunk();  // Start reading and sending chunks
+            };
+
+            // Receive the processed audio from the server
+            websocket.onmessage = function (event) {
+                const audioData = event.data;
+                const audioBlob = new Blob([audioData], { type: 'audio/mp3' });
+                const audioUrl = URL.createObjectURL(audioBlob);
+
+                // Play the processed audio on the client side
+                const audioElement = new Audio(audioUrl);
+                audioElement.play();
+            };
+
+            websocket.onclose = function () {
+                console.log("WebSocket connection closed.");
+            };
+        }
+
+        function readAndSendChunk() {
+            // Only proceed if the WebSocket is open
+            if (offset >= file.size || websocket.readyState !== WebSocket.OPEN) {
+                websocket.send("submit_response");  // Notify server when done
+                return;
+            }
+
+            // Read the next chunk of the file
+            const slice = file.slice(offset, offset + chunkSize);
+            fileReader = new FileReader();
+
+            // When the chunk is successfully read
+            fileReader.onload = function (event) {
+                const audioChunk = event.target.result;
+                websocket.send(audioChunk);  // Send the audio chunk to the server
+
+                offset += chunkSize;  // Update the offset for the next chunk
+                readAndSendChunk();  // Read the next chunk after sending
+            };
+
+            // Read the slice of the file as an ArrayBuffer
+            fileReader.readAsArrayBuffer(slice);
+        }
+    </script>
+</body>
+</html>
